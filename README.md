@@ -57,8 +57,18 @@ Search results are ordered by fare, departure time, and option ID. Explicit conf
 
 The application database configured by `DATABASE_URL` stores the session checkpoint, one travel-request record for each distinct request in a session, and confirmed bookings linked to their request. The checkpoint and its records commit together. The first database access automatically creates the Phase 6 tables and imports the latest saved request and confirmation from each earlier session. Provider-only historical bookings remain available by booking ID through `MOCK_PROVIDER_DB`. Confirmed bookings saved in the application database can be retrieved while the provider is offline.
 
+If extraction fails, `503 llm_unavailable` indicates a temporary model outage, `504 llm_timeout` indicates a deadline, and `429 llm_rate_limited` indicates that the provider reported a usage limit. A failed extraction leaves the saved trip state available for a retry.
+
 ## Tests
 
-From `backend` in the `minorProject` environment, run `python -m pytest`. The default suite uses a scripted LLM and the mock MCP provider. The optional live LLM tests run with `python -m pytest -m live` and require your configured provider key.
+From `backend` in the `minorProject` environment, run `python -m pytest`. The default suite uses a scripted LLM and the mock MCP provider. The optional live LLM tests run with `python -m pytest -m live` and make calls with your configured provider key.
 
-The [development checklist](CHECKLIST.md) tracks the remaining phases.
+For browser integration tests, activate `minorProject` and run the following from `frontend`:
+
+~~~powershell
+npm.cmd ci
+npx.cmd playwright install chromium
+npm.cmd run test:e2e
+~~~
+
+The browser suite builds the frontend and starts isolated FastAPI and Vite processes on ports 8767 and 5177. It uses SQLite and the mock MCP provider to check session resumption, booking review, duplicate confirmation, and lookup. It also checks mobile layout and error recovery with the LLM disabled. To use an existing Chromium installation, set `WAYFARE_CHROMIUM_PATH` to its executable path. Set `WAYFARE_TEST_PYTHON` if the backend's Python is outside your PATH.
