@@ -14,11 +14,19 @@ from pydantic import BaseModel, ValidationError
 from app.agent.schemas import TravelExtraction
 from app.domain.dates import DateError, check_travel_date, parse_iso_date, resolve_relative_date
 from app.domain.issues import FieldIssue, IssueCode
-from app.domain.travel import DepartureTimePreference, SeatPreference, TransportMode, TravelClass, TravelRequest
+from app.domain.travel import (
+    FIELD_LABELS,
+    DepartureTimePreference,
+    SeatPreference,
+    TransportMode,
+    TravelClass,
+    TravelRequest,
+)
 
 
 class NormalizedExtraction(BaseModel):
     updates: TravelRequest  # only the fields found in this message
+    cleared: list[str] = []  # fields the user explicitly retracted (allow-listed field names only)
     issues: list[FieldIssue]
 
 
@@ -75,12 +83,36 @@ def _is_blank(value: object) -> bool:
     return value is None or (isinstance(value, str) and not value.strip()) or value == []
 
 
+def _num(value: Any) -> str:
+    """0.0 -> '0', 1500.5 -> '1500.5', 10000000.0 -> '10000000' (no scientific notation)."""
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+
+
+def _friendly_detail(exc: ValueError) -> str:
+    """Plain-language reason for a rejected value. Never exposes validator jargon to the user."""
+    if not isinstance(exc, ValidationError):
+        return str(exc)  # our own converters already write readable messages
+    err = exc.errors()[0]
+    ctx = err.get("ctx", {})
+    match err["type"]:
+        case "greater_than_equal":
+            return f"it must be at least {_num(ctx['ge'])}"
+        case "less_than_equal":
+            return f"it must be at most {_num(ctx['le'])}"
+        case "greater_than":
+            return f"it must be more than {_num(ctx['gt'])}"
+        case "less_than":
+            return f"it must be less than {_num(ctx['lt'])}"
+        case "string_too_long":
+            return f"it is too long (at most {ctx['max_length']} characters)"
+        case "int_parsing" | "int_type" | "float_parsing" | "float_type":
+            return "it must be a number"
+    detail = err["msg"].removeprefix("Value error, ")
+    return f"it {detail}" if detail.startswith("must") else detail
+
+
 def _error_message(field: str, exc: ValueError) -> str:
-    if isinstance(exc, ValidationError):
-        detail = exc.errors()[0]["msg"].removeprefix("Value error, ")
-    else:
-        detail = str(exc)
-    return f"Invalid {field.replace('_', ' ')}: {detail}"
+    return f"I couldn’t use that {FIELD_LABELS[field]}: {_friendly_detail(exc).rstrip('.')}."
 
 
 def _resolve_date(raw: TravelExtraction, today: date) -> tuple[date | None, FieldIssue | None]:
@@ -134,4 +166,12 @@ def normalize_extraction(raw: TravelExtraction, today: date) -> NormalizedExtrac
     if date_issue is not None:
         issues.append(date_issue)
 
-    return NormalizedExtraction(updates=TravelRequest(**accepted), issues=issues)
+    # Retractions: only real TravelRequest field names, and a field set in this same message wins.
+    # (travel_date is already in `accepted` by now if it was resolved above.)
+    cleared = [
+        name
+        for name in dict.fromkeys(n.strip() for n in raw.fields_to_clear)
+        if name in TravelRequest.model_fields and name not in accepted
+    ]
+
+    return NormalizedExtraction(updates=TravelRequest(**accepted), cleared=cleared, issues=issues)

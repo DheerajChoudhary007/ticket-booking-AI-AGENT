@@ -1,8 +1,12 @@
-"""API request/response models. Future-phase fields are present but null for now."""
+"""API request and response models."""
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, field_validator
+
+from app.agent.state import BookingSummary, ConversationState
+from app.mcp_servers.contracts import Booking, TravelOption
 
 MAX_MESSAGE_LENGTH = 2000
 
@@ -29,16 +33,26 @@ class ChatRequest(MessageIn):
 class ChatResponse(BaseModel):
     session_id: str
     message: str
-    workflow_status: str = "active"
+    workflow_status: str
     travel_request: dict[str, Any] | None = None
-    results: list[dict[str, Any]] | None = None
-    selected_option: dict[str, Any] | None = None
-    booking_summary: dict[str, Any] | None = None
-    booking_confirmation: dict[str, Any] | None = None
+    missing_fields: list[str] | None = None
+    results: list[TravelOption] | None = None
+    selected_option: TravelOption | None = None
+    booking_summary: BookingSummary | None = None
+    booking_confirmation: Booking | None = None
+
+
+class SessionResponse(BaseModel):
+    session_id: str
+    created_at: datetime
+    updated_at: datetime
+    workflow_status: str
+    state: ConversationState
 
 
 class HealthResponse(BaseModel):
     status: str
+    database: str
     version: str
     environment: str
     llm_provider: str

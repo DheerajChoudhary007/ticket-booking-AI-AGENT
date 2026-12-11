@@ -68,6 +68,15 @@ class TravelExtraction(BaseModel):
     special_requirements: list[str] = Field(
         default_factory=list, description="Other needs (wheelchair, extra luggage, meals...), short phrases."
     )
+    fields_to_clear: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Exact field names the user explicitly takes back or no longer cares about, e.g. 'forget the budget' -> "
+            "['budget']. Valid names: origin, destination, travel_date, transport_mode, passenger_count, "
+            "departure_time_preference, arrival_deadline, travel_class, budget, seat_preference, "
+            "special_requirements. Never list a field the user is merely changing to a new value."
+        ),
+    )
 
     @field_validator("intent", mode="before")
     @classmethod

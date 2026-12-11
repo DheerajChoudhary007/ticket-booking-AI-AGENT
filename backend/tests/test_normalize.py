@@ -151,3 +151,45 @@ def test_unknown_intent_falls_back_to_other():
     assert TravelExtraction(intent="make_me_a_sandwich").intent is Intent.OTHER
     assert TravelExtraction(intent=["x"]).intent is Intent.OTHER
     assert TravelExtraction(intent="confirm_booking").intent is Intent.CONFIRM_BOOKING
+
+
+def test_fields_to_clear_keeps_only_real_field_names_and_dedupes():
+    r = norm(fields_to_clear=["budget", " budget ", "travel_class", "session_id", "nonsense", "__class__"])
+    assert r.cleared == ["budget", "travel_class"]
+
+
+def test_a_field_set_in_the_same_message_is_not_cleared():
+    r = norm(budget=900, fields_to_clear=["budget", "seat_preference"])
+    assert r.updates.budget == 900 and r.cleared == ["seat_preference"]
+
+
+def test_resolved_date_wins_over_clearing_the_date():
+    r = norm(travel_date_text="tomorrow", fields_to_clear=["travel_date"])
+    assert r.updates.travel_date == date(2026, 11, 22) and r.cleared == []
+
+
+def test_nothing_to_clear_by_default():
+    assert norm().cleared == []
+
+
+@pytest.mark.parametrize(
+    "fields,expected",
+    [
+        (dict(passenger_count=0), "I couldn’t use that number of passengers: it must be at least 1."),
+        (dict(passenger_count=10), "I couldn’t use that number of passengers: it must be at most 9."),
+        (dict(budget=-10), "I couldn’t use that budget: it must be more than 0."),
+        (dict(origin="12345"), "I couldn’t use that origin: it must contain only letters and basic punctuation."),
+        (dict(destination="a" * 81), "I couldn’t use that destination: it is too long (at most 80 characters)."),
+        (dict(transport_mode="teleport"), "I couldn’t use that mode of transport: 'teleport' is not one of: train, bus, flight."),
+        (dict(arrival_deadline="6pm"), "I couldn’t use that arrival deadline: '6pm' is not a valid time (expected 24-hour HH:MM)."),
+    ],
+)
+def test_rejected_values_are_explained_in_plain_language(fields, expected):
+    assert norm(**fields).issues[0].message == expected
+
+
+def test_no_validator_jargon_ever_reaches_the_user():
+    msgs = [i.message for i in norm(passenger_count=99, budget=0, origin="1", transport_mode="x").issues]
+    assert len(msgs) == 4
+    for m in msgs:
+        assert "Input should" not in m and "Value error" not in m and "validation" not in m.lower() and m.endswith(".")

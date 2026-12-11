@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -8,6 +10,8 @@ from fastapi.responses import JSONResponse
 from app.api.debug_routes import router as debug_router
 from app.api.routes import router
 from app.config import get_settings
+from app.db.database import Database
+from app.mcp_client import TravelToolClient
 from app.errors import AppError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -15,7 +19,18 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title=settings.app_name, version=settings.app_version)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        app.state.database.dispose()
+        app.state.travel_tools.close()
+
+    app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
+    app.state.database = Database(settings.database_url)  # lazy: no file is touched until first use
+    app.state.travel_tools = TravelToolClient.for_mock_provider(  # lazy: no subprocess until the first tool call
+        settings.mock_provider_db, timeout_seconds=settings.mcp_timeout_seconds, timezone=settings.app_timezone
+    )
 
     app.add_middleware(
         CORSMiddleware,

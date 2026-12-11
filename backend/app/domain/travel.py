@@ -113,3 +113,19 @@ class TravelRequest(BaseModel):
         if len(out) > MAX_SPECIAL_REQUIREMENTS:
             raise ValueError(f"at most {MAX_SPECIAL_REQUIREMENTS} special requirements are allowed")
         return out
+
+
+# Human-readable names for fields, used in messages shown to the user.
+FIELD_LABELS = {
+    "origin": "origin",
+    "destination": "destination",
+    "travel_date": "travel date",
+    "transport_mode": "mode of transport",
+    "passenger_count": "number of passengers",
+    "departure_time_preference": "departure time",
+    "arrival_deadline": "arrival deadline",
+    "travel_class": "class",
+    "budget": "budget",
+    "seat_preference": "seat preference",
+    "special_requirements": "special requirements",
+}

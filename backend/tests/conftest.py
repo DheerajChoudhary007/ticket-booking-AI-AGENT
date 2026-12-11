@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
 from app.api.deps import llm_provider, now_provider
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.domain.dates import get_now
 from app.main import create_app
 
@@ -19,16 +19,22 @@ class _StructuredRunnable:
 
     def invoke(self, messages):
         self.outer.calls.append(messages)
+        if self.outer.on_invoke:
+            self.outer.on_invoke()
         if self.outer.exc:
             raise self.outer.exc
-        return self.outer.structured
+        structured = self.outer.structured
+        if isinstance(structured, list):  # one entry per turn, consumed in order
+            assert structured, "StubLLM ran out of scripted extractions"
+            return structured.pop(0)
+        return structured
 
 
 class StubLLM:
     """Stand-in for a chat model. .invoke serves plain chat; .with_structured_output serves extraction."""
 
-    def __init__(self, reply="Hello! Where would you like to travel?", exc: Exception | None = None, structured=None):
-        self.reply, self.exc, self.structured, self.calls = reply, exc, structured, []
+    def __init__(self, reply="Hello! Where would you like to travel?", exc: Exception | None = None, structured=None, on_invoke=None):
+        self.reply, self.exc, self.structured, self.on_invoke, self.calls = reply, exc, structured, on_invoke, []
 
     def invoke(self, messages):
         self.calls.append(messages)
@@ -50,9 +56,13 @@ def clean_env(request, monkeypatch):
     if request.node.get_closest_marker("live"):
         yield
         return
+    # Never read the developer's .env: pinning individual variables misses any we forgot (it did, once).
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
     monkeypatch.setenv("LLM_API_KEY", "")
     monkeypatch.setenv("LLM_PROVIDER", "google_genai")
     monkeypatch.setenv("LLM_MODEL", "gemini-3.6-flash")
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")  # in-memory: tests must never create a database file
+    monkeypatch.setenv("MOCK_PROVIDER_DB", ":memory:")
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("APP_TIMEZONE", "Asia/Kolkata")
     monkeypatch.delenv("LLM_TEMPERATURE", raising=False)
@@ -84,3 +94,45 @@ def use_llm(app):
 def fixed_clock(app):
     app.dependency_overrides[now_provider] = lambda: (lambda: FIXED_NOW)
     return FIXED_NOW
+
+
+@pytest.fixture
+def db():
+    from app.db.database import Database
+
+    database = Database("sqlite://")
+    yield database
+    database.dispose()
+
+
+# ---------------------------------------------------------------------------------------------- mock provider
+from datetime import timedelta  # noqa: E402
+
+PROVIDER_DAY = FIXED_NOW.date() + timedelta(days=3)  # Tue 24 Nov 2026: a normal future date for searches
+
+
+@pytest.fixture
+def store():
+    from app.mcp_servers.bookings import BookingStore
+
+    s = BookingStore()
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def inventory(store):
+    from app.mcp_servers.inventory import MockInventory
+
+    return MockInventory(store.booked_seats, lambda: FIXED_NOW)
+
+
+@pytest.fixture
+def tools(store):
+    """The real client talking to the real MCP server over the MCP protocol, in-process, with a fixed clock."""
+    from app.mcp_client import TravelToolClient
+    from app.mcp_servers.travel_server import create_server
+
+    client = TravelToolClient(create_server(store=store, now_fn=lambda: FIXED_NOW))
+    yield client
+    client.close()
