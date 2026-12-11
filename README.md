@@ -7,8 +7,8 @@ A FastAPI prototype for searching and simulating train, bus, and flight bookings
 From the repository root in an Anaconda prompt or a PowerShell session initialized for Conda:
 
 ~~~powershell
-conda activate minorProject
 cd backend
+pip install -e ".[dev]"
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ~~~
 
