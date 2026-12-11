@@ -1,6 +1,6 @@
 import pytest
 
-from app.errors import AppError, LLMError, LLMRateLimitError, LLMTimeoutError
+from app.errors import AppError, LLMError, LLMRateLimitError, LLMTimeoutError, LLMUnavailableError
 from app.llm.utils import translate_llm_exception
 
 
@@ -48,6 +48,16 @@ def test_other_failures_stay_generic(exc):
 def test_timeouts_still_map_to_504():
     assert isinstance(translate_llm_exception(make("APITimeoutError")), LLMTimeoutError)
     assert isinstance(translate_llm_exception(TimeoutError()), LLMTimeoutError)
+
+
+@pytest.mark.parametrize(("fields", "expected"), [
+    ({"code": 504, "status": "DEADLINE_EXCEEDED"}, LLMTimeoutError),
+    ({"status_code": 503}, LLMUnavailableError),
+    ({"status": "UNAVAILABLE"}, LLMUnavailableError),
+])
+def test_wrapped_provider_outages_keep_their_http_meaning(fields, expected):
+    outer = chained(RuntimeError("wrapper"), _with_attrs("ServerError", fields))
+    assert type(translate_llm_exception(outer)) is expected
 
 
 def test_existing_app_errors_pass_through_unchanged():

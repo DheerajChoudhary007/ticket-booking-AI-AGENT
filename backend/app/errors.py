@@ -25,6 +25,11 @@ class LLMError(AppError):
     code = "llm_error"
 
 
+class LLMUnavailableError(AppError):
+    status_code = 503
+    code = "llm_unavailable"
+
+
 class SessionNotFoundError(AppError):
     status_code = 404
     code = "session_not_found"
